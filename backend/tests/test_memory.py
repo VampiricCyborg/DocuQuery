@@ -227,3 +227,49 @@ async def test_pipeline_runs_without_a_trace_argument():
         await run_ingestion_pipeline("d1", "/fake/path.txt", "f.txt", db)
     store_chunks = mocks[4]
     store_chunks.assert_awaited_once()
+
+
+# ---------------------------------------------------------------------------
+# embedding session
+# ---------------------------------------------------------------------------
+
+def test_embedding_session_disables_the_cpu_arena(monkeypatch, tmp_path):
+    """
+    With the arena on, one long batch pins its peak for the life of the process:
+    a 216-page PDF left the production image at 1.8 GB RSS. Guard the option.
+    """
+    ort = pytest.importorskip("onnxruntime")
+    tokenizers = pytest.importorskip("tokenizers")
+    from app.core.config import get_settings
+    from app.ingestion.embeddings import EmbeddingService
+
+    # The real model is gitignored and absent in CI; warm_up() only checks the
+    # files exist before handing their paths to the (faked) loaders.
+    (tmp_path / "model.onnx").touch()
+    (tmp_path / "tokenizer.json").touch()
+    monkeypatch.setattr(get_settings(), "embedding_model_dir", str(tmp_path))
+    monkeypatch.setattr(tokenizers, "Tokenizer", MagicMock())
+
+    captured = {}
+
+    class FakeSession:
+        def __init__(self, path, sess_options=None, providers=None):
+            captured["options"] = sess_options
+
+        def get_inputs(self):
+            return []
+
+    monkeypatch.setattr(ort, "InferenceSession", FakeSession)
+    monkeypatch.setattr(EmbeddingService, "_instance", None)
+    monkeypatch.setattr(EmbeddingService, "_session", None)
+    monkeypatch.setattr(EmbeddingService, "_tokenizer", None)
+
+    svc = EmbeddingService()
+    try:
+        svc.warm_up()
+    finally:
+        # warm_up() set these on the instance; drop it so no later test
+        # inherits a fake session through the singleton.
+        EmbeddingService._instance = None
+
+    assert captured["options"].enable_cpu_mem_arena is False

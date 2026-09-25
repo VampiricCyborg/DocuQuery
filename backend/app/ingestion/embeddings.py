@@ -79,6 +79,12 @@ class EmbeddingService:
         so.intra_op_num_threads = 1
         so.inter_op_num_threads = 1
         so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        # The CPU arena keeps every buffer it ever allocated, sized to the largest
+        # batch shape seen. One table-of-contents chunk padded a 32-text batch to
+        # 512 tokens and the process sat at 1.8 GB for the rest of its life.
+        # Without the arena, intermediates are freed after each run. The vectors
+        # are bit-identical -- this changes allocation, not arithmetic.
+        so.enable_cpu_mem_arena = False
 
         self._session = ort.InferenceSession(
             str(onnx_path), sess_options=so, providers=["CPUExecutionProvider"]
