@@ -31,6 +31,7 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import get_settings
+from app.core.memory import MemoryTrace, measure, rss_mb as _rss_mb
 from app.database.models import Document, DocumentChunk, ProcessingStatus, User
 from app.ingestion.chunker import chunk_pages
 from app.ingestion.cleaner import clean_pages
@@ -41,11 +42,8 @@ from app.ingestion.vector_store import store_chunks
 
 
 def rss_mb() -> float | None:
-    try:
-        import psutil
-    except ImportError:
-        return None
-    return round(psutil.Process(os.getpid()).memory_info().rss / 1024**2, 1)
+    """Alias for the shared probe, so the harness and the pipeline agree."""
+    return _rss_mb()
 
 
 async def ensure_user(db: AsyncSession, user_id: str) -> None:
@@ -76,8 +74,10 @@ async def reset_config(db: AsyncSession, user_id: str) -> int:
 
 
 async def ingest_one(path: Path, user_id: str, db: AsyncSession, embedder) -> dict:
-    """Run one document through every stage, timing each stage separately."""
+    """Run one document through every stage, timing and measuring each separately."""
     size_bytes = path.stat().st_size
+    trace = MemoryTrace()
+    rss_at_entry = rss_mb()
 
     doc = Document(
         user_id=user_id,
@@ -101,18 +101,21 @@ async def ingest_one(path: Path, user_id: str, db: AsyncSession, embedder) -> di
 
     try:
         t = time.perf_counter()
-        pages = parse_document(str(path))
+        with measure("parse", trace, log=False):
+            pages = parse_document(str(path))
         record["parse_ms"] = round((time.perf_counter() - t) * 1000, 2)
 
         t = time.perf_counter()
-        pages = clean_pages(pages)
+        with measure("clean", trace, log=False):
+            pages = clean_pages(pages)
         record["clean_ms"] = round((time.perf_counter() - t) * 1000, 2)
 
         record["pages"] = len(pages)
         record["chars"] = sum(len(p.text) for p in pages)
 
         t = time.perf_counter()
-        chunks = chunk_pages(pages, document_id=doc.id, filename=path.name)
+        with measure("chunk", trace, log=False):
+            chunks = chunk_pages(pages, document_id=doc.id, filename=path.name)
         record["chunk_ms"] = round((time.perf_counter() - t) * 1000, 2)
         record["chunks"] = len(chunks)
         record["chunk_chars_mean"] = (
@@ -122,19 +125,20 @@ async def ingest_one(path: Path, user_id: str, db: AsyncSession, embedder) -> di
         if not chunks:
             raise ValueError("chunking produced 0 chunks")
 
-        rss_before = rss_mb()
         t = time.perf_counter()
-        embeddings = embedder.embed([c.text for c in chunks])
+        with measure("embed", trace, log=False) as embed_mem:
+            embeddings = embedder.embed([c.text for c in chunks])
         record["embed_ms"] = round((time.perf_counter() - t) * 1000, 2)
         record["embedding_dim"] = len(embeddings[0])
-        record["rss_before_embed_mb"] = rss_before
-        record["rss_after_embed_mb"] = rss_mb()
+        record["rss_before_embed_mb"] = embed_mem.before_mb
+        record["rss_after_embed_mb"] = embed_mem.after_mb
 
         t = time.perf_counter()
-        await store_chunks(chunks, embeddings, db)
-        doc.status = ProcessingStatus.indexed
-        doc.total_chunks = len(chunks)
-        await db.commit()
+        with measure("store", trace, log=False):
+            await store_chunks(chunks, embeddings, db)
+            doc.status = ProcessingStatus.indexed
+            doc.total_chunks = len(chunks)
+            await db.commit()
         record["store_ms"] = round((time.perf_counter() - t) * 1000, 2)
 
         record["total_ms"] = round(
@@ -156,6 +160,12 @@ async def ingest_one(path: Path, user_id: str, db: AsyncSession, embedder) -> di
         record["status"] = "failed"
         record["error"] = f"{type(exc).__name__}: {exc}"
 
+    # The floor either side of the document is what separates a per-document peak
+    # from growth across documents: a flat floor with a spike in the middle is a
+    # sizing problem, a floor that climbs every time is a leak.
+    record["rss_entry_mb"] = rss_at_entry
+    record["rss_exit_mb"] = rss_mb()
+    record["memory"] = trace.as_dict()
     return record
 
 
@@ -237,10 +247,13 @@ async def main() -> None:
         for i, path in enumerate(files, 1):
             rec = await ingest_one(path, user_id, db, embedder)
             records.append(rec)
+            mem = rec.get("memory", {})
             print(
                 f"[{i}/{len(files)}] {path.name}: {rec['status']} "
                 f"pages={rec.get('pages')} chunks={rec.get('chunks')} "
-                f"total={rec.get('total_ms')}ms"
+                f"total={rec.get('total_ms')}ms  "
+                f"rss {rec.get('rss_entry_mb')}->{rec.get('rss_exit_mb')} MB "
+                f"peak={mem.get('peak_rss_mb')} MB hwm={mem.get('high_water_mb')} MB"
             )
 
     await engine.dispose()
