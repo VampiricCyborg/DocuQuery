@@ -5,6 +5,8 @@ All tests are pure — no network, no model loading, no database.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch, AsyncMock
 from typing import AsyncGenerator
@@ -19,6 +21,7 @@ from app.llm.prompts import get_system_prompt, DEFAULT_PROMPT_VERSION
 from app.llm.stream import token_event, citations_event, done_event, stream_with_citations
 from app.llm.response_generator import ResponseGenerator, _truncate_context, _build_citations
 from app.retrieval.retrieval_pipeline import RetrievalResult, ChunkResult
+from app.web_search import WebSearchResult
 
 
 # ---------------------------------------------------------------------------
@@ -221,6 +224,30 @@ class TestResponseGenerator:
             with pytest.raises(NoContextError):
                 async for _ in gen.stream("question", empty_result):
                     pass
+
+    @pytest.mark.asyncio
+    async def test_hybrid_returns_document_and_web_citations(self):
+        """Hybrid may answer without context, but must still cite what it was given."""
+        result = _make_retrieval_result()
+        result.web_sources = [WebSearchResult(title="Leave law", url="https://example.com/leave", content="...")]
+        generator = ResponseGenerator(provider=MockProvider())
+
+        response = await generator.generate("How many leave days?", result, mode="hybrid")
+        assert [(c.source_type, c.filename, c.url) for c in response.citations] == [
+            ("document", "handbook.pdf", None),
+            ("web", "Leave law", "https://example.com/leave"),
+        ]
+
+        events = [e async for e in generator.stream("How many leave days?", result, mode="hybrid")]
+        payload = next(e for e in events if e.startswith("event: citations"))
+        streamed = json.loads(payload.split("data: ", 1)[1])
+        assert [c["source_type"] for c in streamed] == ["document", "web"]
+
+    @pytest.mark.asyncio
+    async def test_llm_mode_returns_no_citations(self):
+        generator = ResponseGenerator(provider=MockProvider())
+        response = await generator.generate("Hello", _make_retrieval_result(chunks=[]), mode="llm")
+        assert response.citations == []
 
 
 # ---------------------------------------------------------------------------

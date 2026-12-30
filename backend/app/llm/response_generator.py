@@ -154,6 +154,7 @@ class ResponseGenerator:
         # Guard first — before any work that depends on chunks being present
         if not result.chunks and not allow_empty:
             raise NoContextError("Retrieval returned no chunks — cannot generate answer.")
-        citations = [] if allow_empty else _build_citations(result)
+        # LLM mode skips retrieval, so its result holds nothing to cite.
+        citations = _build_citations(result)
         context = _truncate_context(result.context, max_context_tokens)
         return context, citations
