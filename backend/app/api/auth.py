@@ -1,9 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.dependencies import get_current_user, get_db
 from app.core.config import get_settings
+from app.core.middleware import limiter
 from app.core.security import create_session, hash_password, verify_password
 from app.database.models import User
 from app.schemas.auth import Credentials, SignupRequest, UserOut
@@ -25,7 +26,8 @@ def _set_session(response: Response, user_id: str) -> None:
 
 
 @router.post("/auth/signup", response_model=UserOut, status_code=201)
-async def signup(payload: SignupRequest, response: Response, db=Depends(get_db)):
+@limiter.limit(lambda: get_settings().rate_limit_signup)
+async def signup(request: Request, payload: SignupRequest, response: Response, db=Depends(get_db)):
     user = User(name=payload.name.strip(), email=payload.email.strip().lower(), password_hash=hash_password(payload.password))
     db.add(user)
     try:
@@ -39,7 +41,8 @@ async def signup(payload: SignupRequest, response: Response, db=Depends(get_db))
 
 
 @router.post("/auth/login", response_model=UserOut)
-async def login(payload: Credentials, response: Response, db=Depends(get_db)):
+@limiter.limit(lambda: get_settings().rate_limit_login)
+async def login(request: Request, payload: Credentials, response: Response, db=Depends(get_db)):
     user = await db.scalar(select(User).where(User.email == payload.email.strip().lower()))
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Incorrect email or password.")

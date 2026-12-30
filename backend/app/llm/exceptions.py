@@ -10,7 +10,15 @@ class ProviderUnavailableError(LLMError):
 
 
 class RateLimitError(LLMError):
-    """Provider rate limit exceeded."""
+    """
+    Provider rate limit exceeded.
+
+    `retry_after` is how many seconds the provider asked us to wait, when it said.
+    """
+
+    def __init__(self, message: str = "", retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
 
 
 class GenerationTimeoutError(LLMError):

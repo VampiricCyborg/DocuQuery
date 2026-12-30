@@ -2,7 +2,7 @@ import { create } from "zustand"
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware"
 import type { Conversation, Message, ChatMode, Citation } from "@/types"
 import { generateId } from "@/lib/utils"
-import { chatApi } from "@/services/api"
+import { chatApi, ChatRequestError } from "@/services/api"
 
 const CHAT_STORE_KEY = "docuquery-chat-store"
 
@@ -164,11 +164,11 @@ export const useChatStore = create<ChatStore>()(persist((set, get) => ({
             ),
           }))
 
-        const setAiStatus = (status: Message["status"]) =>
+        const setAiStatus = (status: Message["status"], error?: string) =>
           patchConv(c => ({
             ...c,
             messages: c.messages.map(m =>
-              m.id === aiMsg.id ? { ...m, status } : m
+              m.id === aiMsg.id ? { ...m, status, error } : m
             ),
           }))
 
@@ -185,10 +185,10 @@ export const useChatStore = create<ChatStore>()(persist((set, get) => ({
         try {
           // An `error` event from the server (e.g. the LLM provider is down) marks the answer as failed
           // instead of leaving an empty "done" message.
-          let serverError = false
+          let serverError: string | undefined
           for await (const event of chatApi.stream(content, activeId, mode)) {
             if (event.type === "error") {
-              serverError = true
+              serverError = event.data
             } else if (event.type === "token") {
               appendToken(event.data)
             } else if (event.type === "citations") {
@@ -206,9 +206,9 @@ export const useChatStore = create<ChatStore>()(persist((set, get) => ({
               )
             }
           }
-          setAiStatus(serverError ? "error" : "done")
-        } catch {
-          setAiStatus("error")
+          setAiStatus(serverError === undefined ? "done" : "error", serverError)
+        } catch (error) {
+          setAiStatus("error", error instanceof ChatRequestError ? error.detail : undefined)
         } finally {
           set({ isStreaming: false })
         }

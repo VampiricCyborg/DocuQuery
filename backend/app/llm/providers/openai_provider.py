@@ -8,7 +8,7 @@ from typing import AsyncGenerator
 
 from openai import AsyncOpenAI, APIConnectionError, APIStatusError, RateLimitError as OpenAIRateLimitError
 
-from app.llm.providers.base import BaseLLMProvider
+from app.llm.providers.base import BaseLLMProvider, retry_after_seconds
 from app.llm.models import LLMRequest, LLMResponse
 from app.llm.exceptions import (
     ProviderUnavailableError,
@@ -36,7 +36,7 @@ class OpenAIProvider(BaseLLMProvider):
                 stream=False,
             )
         except OpenAIRateLimitError as exc:
-            raise RateLimitError(str(exc)) from exc
+            raise RateLimitError(str(exc), retry_after_seconds(exc)) from exc
         except APIConnectionError as exc:
             raise ProviderUnavailableError(str(exc)) from exc
         except APIStatusError as exc:
@@ -78,7 +78,7 @@ class OpenAIProvider(BaseLLMProvider):
                 if delta:
                     yield delta
         except OpenAIRateLimitError as exc:
-            raise RateLimitError(str(exc)) from exc
+            raise RateLimitError(str(exc), retry_after_seconds(exc)) from exc
         except APIConnectionError as exc:
             raise ProviderUnavailableError(str(exc)) from exc
         except GeneratorExit:

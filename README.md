@@ -19,7 +19,7 @@ exact page and passage the answer came from — no more skimming a 40-page repor
 
 [![CI](https://github.com/VampiricCyborg/DocuQuery/actions/workflows/ci.yml/badge.svg)](https://github.com/VampiricCyborg/DocuQuery/actions/workflows/ci.yml)
 ![Version](https://img.shields.io/badge/version-0.1.0-blue?style=flat-square)
-![Next.js](https://img.shields.io/badge/Next.js-16.2-black?style=flat-square&logo=next.js)
+![Next.js](https://img.shields.io/badge/Next.js-16.5-black?style=flat-square&logo=next.js)
 ![React](https://img.shields.io/badge/React-19.2-61dafb?style=flat-square&logo=react)
 ![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?style=flat-square&logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16%20%2B%20pgvector-336791?style=flat-square&logo=postgresql)
@@ -95,7 +95,7 @@ and hands the model only that — then shows you exactly where the answer came f
 | 🧮 **Real vector search** | PostgreSQL + pgvector with HNSW indexing — cosine similarity, not keyword matching |
 | 🔌 **Bring your own LLM** | Groq, OpenAI, Anthropic, Gemini, or a local Ollama model — swap providers via one config value |
 | 🔐 **Real authentication** | Signed HTTP-only session cookies, PBKDF2-SHA256 password hashing, protected routes |
-| 🛡️ **Production hardening** | Per-IP rate limiting on upload and chat, security headers on every response |
+| 🛡️ **Production hardening** | Per-IP rate limiting on sign-in, sign-up, upload, retrieval and chat, security headers on every response |
 | 🎙️ **Voice input** | Ask out loud via the Web Speech API |
 | ⌨️ **Built for keyboard users** | `Ctrl+K` for a new chat, full keyboard navigation through menus and the mode selector |
 | 🌙 **Dark-first design** | A deliberate, token-based design system — not default framework styling |
@@ -112,7 +112,7 @@ and hands the model only that — then shows you exactly where the answer came f
 
 | | |
 |---|---|
-| Framework | [Next.js 16.2](https://nextjs.org/) (App Router) |
+| Framework | [Next.js 16.5](https://nextjs.org/) (App Router) |
 | Language | [TypeScript 5](https://www.typescriptlang.org/) |
 | Styling | [Tailwind CSS v4](https://tailwindcss.com/) |
 | UI primitives | [Radix UI](https://www.radix-ui.com/) |

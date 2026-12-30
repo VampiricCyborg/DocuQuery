@@ -48,6 +48,8 @@ export interface Message {
   role: MessageRole
   content: string
   status: MessageStatus
+  /** Why the answer failed, in words meant for the user. */
+  error?: string
   timestamp: string
   citations?: Citation[]
   attachments?: FileAttachment[]

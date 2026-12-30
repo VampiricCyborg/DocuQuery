@@ -62,9 +62,6 @@ export default function LoginPage() {
               </button>
             </div>
           </AuthField>
-          <div className="flex justify-end">
-            <AuthLink href="/forgot-password" className="text-caption text-fg-muted hover:text-fg">Forgot password?</AuthLink>
-          </div>
         </div>
         <Button type="submit" className="w-full" disabled={loading}>
           {loading && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}

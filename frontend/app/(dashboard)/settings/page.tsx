@@ -11,6 +11,9 @@ import { CHAT_MODE_ICONS } from "@/components/chat/modeIcons"
 import { CHAT_MODE_META, type ChatMode } from "@/types"
 import { cn } from "@/lib/utils"
 
+/** Where account deletion requests go. */
+const CONTACT_EMAIL = "madhavmsoff030307@gmail.com"
+
 const sections = ["General", "Appearance", "Chat", "Account"] as const
 
 const MODES: ChatMode[] = ["docuquery", "llm", "hybrid"]
@@ -99,11 +102,17 @@ export default function SettingsPage() {
                     <Button variant="secondary" onClick={() => { void logout(); router.push("/login") }}>Sign out</Button>
                   </div>
                 </Panel>
-                <Panel title="Danger zone" tone="danger">
-                  <p className="mb-3 text-fg-muted">
-                    Account deletion is permanent and is not available until a verified deletion endpoint is configured.
+                <Panel title="Delete account">
+                  <p className="text-fg-muted">
+                    Account deletion is by request. Email{" "}
+                    <a
+                      href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Delete my DocuQuery account")}`}
+                      className="rounded-control font-medium text-fg underline decoration-line-strong underline-offset-4 transition-colors wrap-anywhere hover:decoration-fg focus-ring"
+                    >
+                      {CONTACT_EMAIL}
+                    </a>{" "}
+                    from the address on your account.
                   </p>
-                  <Button variant="destructive" disabled>Delete account</Button>
                 </Panel>
               </>
             )}
@@ -114,20 +123,19 @@ export default function SettingsPage() {
   )
 }
 
-function Panel({ title, description, tone, children }: {
+function Panel({ title, description, children }: {
   title: string
   description?: string
-  tone?: "danger"
   children: React.ReactNode
 }) {
   const headingId = useId()
   return (
     <section
       aria-labelledby={headingId}
-      className={cn("rounded-card border bg-surface", tone === "danger" ? "border-danger" : "border-line")}
+      className="rounded-card border border-line bg-surface"
     >
       <div className="border-b border-line px-5 py-4">
-        <h2 id={headingId} className={cn("font-medium", tone === "danger" && "text-danger")}>{title}</h2>
+        <h2 id={headingId} className="font-medium">{title}</h2>
         {description && <p className="mt-0.5 text-fg-muted">{description}</p>}
       </div>
       <div className="px-5 py-4">{children}</div>

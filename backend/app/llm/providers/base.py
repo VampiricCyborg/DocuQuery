@@ -8,6 +8,15 @@ from typing import AsyncGenerator
 from app.llm.models import LLMRequest, LLMResponse
 
 
+def retry_after_seconds(exc: Exception) -> float | None:
+    """The Retry-After delay on an SDK's 429 error, or None if absent or not a number."""
+    headers = getattr(getattr(exc, "response", None), "headers", {})
+    try:
+        return max(0.0, float(headers.get("retry-after", "")))
+    except ValueError:
+        return None
+
+
 class BaseLLMProvider(ABC):
     """
     Contract every provider must satisfy.

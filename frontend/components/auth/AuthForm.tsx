@@ -1,7 +1,7 @@
 import Link from "next/link"
 import { cn } from "@/lib/utils"
 
-/** Shared building blocks for the login, signup and forgot-password cards. */
+/** Shared building blocks for the login and signup cards. */
 
 export function AuthHeading({ title, description }: { title: string; description: string }) {
   return (

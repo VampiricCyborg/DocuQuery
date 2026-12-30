@@ -1,5 +1,6 @@
 import json
 from functools import lru_cache
+from ipaddress import IPv4Network, IPv6Network, ip_network
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -23,6 +24,13 @@ class Settings(BaseSettings):
     # Rate limiting
     rate_limit_upload: str = "10/minute"
     rate_limit_chat: str = "30/minute"
+    rate_limit_retrieve: str = "30/minute"
+    rate_limit_login: str = "10/minute"
+    rate_limit_signup: str = "5/minute"
+    # Networks whose X-Real-IP header is believed when working out who a request is
+    # from. 100.64.0.0/10 is where Railway's edge connects from; it is not routable on
+    # the public internet, so no outside client can claim to be in it.
+    trusted_proxy_networks: str = "100.64.0.0/10"
 
     database_url: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/docuquery"
 
@@ -58,6 +66,9 @@ class Settings(BaseSettings):
     llm_max_context_tokens: int = 3000
     llm_streaming_enabled: bool = True
     llm_timeout: float = 30.0
+    # On a provider 429, wait and retry once if it asks for no more than this many
+    # seconds. Longer waits (a spent daily quota, say) are reported to the user instead.
+    llm_rate_limit_max_wait: float = 15.0
     llm_api_key: str = ""
     ollama_base_url: str = "http://localhost:11434"
 
@@ -96,6 +107,10 @@ class Settings(BaseSettings):
             if normalized:
                 origins.append(normalized)
         return origins
+
+    @property
+    def trusted_proxy_network_list(self) -> list[IPv4Network | IPv6Network]:
+        return [ip_network(n.strip()) for n in self.trusted_proxy_networks.split(",") if n.strip()]
 
     @property
     def allowed_ext_set(self) -> set[str]:
