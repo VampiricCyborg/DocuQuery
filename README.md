@@ -95,7 +95,7 @@ and hands the model only that — then shows you exactly where the answer came f
 | 🧮 **Real vector search** | PostgreSQL + pgvector with HNSW indexing — cosine similarity, not keyword matching |
 | 🔌 **Bring your own LLM** | Groq, OpenAI, Anthropic, Gemini, or a local Ollama model — swap providers via one config value |
 | 🔐 **Real authentication** | Signed HTTP-only session cookies, PBKDF2-SHA256 password hashing, protected routes |
-| 🛡️ **Production hardening** | Per-IP rate limiting on upload and chat, security headers on every response |
+| 🛡️ **Production hardening** | Per-IP rate limiting on sign-in, sign-up, upload, retrieval and chat, security headers on every response |
 | 🎙️ **Voice input** | Ask out loud via the Web Speech API |
 | ⌨️ **Built for keyboard users** | `Ctrl+K` for a new chat, full keyboard navigation through menus and the mode selector |
 | 🌙 **Dark-first design** | A deliberate, token-based design system — not default framework styling |

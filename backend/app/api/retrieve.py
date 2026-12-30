@@ -5,10 +5,12 @@ All business logic lives in app/retrieval/.
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.dependencies import get_current_user, get_db
+from app.core.config import get_settings
+from app.core.middleware import limiter
 from app.database.models import User
 from app.schemas.retrieval import RetrieveRequest, RetrieveResponse, ChunkResponse
 from app.retrieval import run_retrieval_pipeline
@@ -25,7 +27,9 @@ router = APIRouter()
 
 
 @router.post("/retrieve", response_model=RetrieveResponse, status_code=status.HTTP_200_OK)
+@limiter.limit(lambda: get_settings().rate_limit_retrieve)
 async def retrieve(
+    request: Request,
     body: RetrieveRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),

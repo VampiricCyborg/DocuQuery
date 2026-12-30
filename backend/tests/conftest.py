@@ -77,6 +77,14 @@ def run_alembic(*args: str, database_url: str) -> subprocess.CompletedProcess[st
     )
 
 
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    """Every test shares one client address, so counts must not carry between tests."""
+    from app.core.middleware import limiter
+
+    limiter.reset()
+
+
 @pytest.fixture(scope="session")
 def database_url() -> str:
     """Skip the whole integration tier when no test database is configured."""
