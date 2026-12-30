@@ -10,6 +10,7 @@ document_service.update_document_status intentionally does NOT commit.
 import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.memory import MemoryTrace, measure, rss_mb
 from app.database.models import ProcessingStatus
 from app.services.document_service import update_document_status
 from app.ingestion.parser import parse_document
@@ -26,6 +27,7 @@ async def run_ingestion_pipeline(
     storage_path: str,
     filename: str,
     db: AsyncSession,
+    trace: MemoryTrace | None = None,
 ) -> None:
     """
     Full ingestion pipeline for one document.
@@ -43,9 +45,10 @@ async def run_ingestion_pipeline(
     (background tasks must not propagate to FastAPI).
     """
     logger.info(
-        "[pipeline] ===== START ingestion document_id=%s filename=%r =====",
-        document_id, filename,
+        "[pipeline] ===== START ingestion document_id=%s filename=%r rss=%s MB =====",
+        document_id, filename, rss_mb(),
     )
+    trace = trace if trace is not None else MemoryTrace()
 
     try:
         # Mark as PROCESSING and commit so the status is visible immediately
@@ -55,17 +58,20 @@ async def run_ingestion_pipeline(
 
         # 1. Parse
         logger.info("[pipeline] [2/6] Parsing  path=%r", storage_path)
-        pages = parse_document(storage_path)
+        with measure("parse", trace):
+            pages = parse_document(storage_path)
         if not pages:
             raise ValueError(f"No extractable text found in '{filename}'")
         logger.info("[pipeline] [2/6] Parsed %d page(s)", len(pages))
 
         # 2. Clean
-        pages = clean_pages(pages)
+        with measure("clean", trace):
+            pages = clean_pages(pages)
         logger.info("[pipeline] [3/6] Cleaned %d page(s)", len(pages))
 
         # 3. Chunk
-        chunks = chunk_pages(pages, document_id=document_id, filename=filename)
+        with measure("chunk", trace):
+            chunks = chunk_pages(pages, document_id=document_id, filename=filename)
         if not chunks:
             raise ValueError(f"Chunking produced 0 chunks for '{filename}'")
         logger.info("[pipeline] [4/6] Produced %d chunk(s)", len(chunks))
@@ -73,8 +79,9 @@ async def run_ingestion_pipeline(
         # 4. Embed
         logger.info("[pipeline] [5/6] Embedding %d texts…", len(chunks))
         embedding_service = get_embedding_service()
-        texts = [c.text for c in chunks]
-        embeddings = embedding_service.embed(texts)
+        with measure("embed", trace):
+            texts = [c.text for c in chunks]
+            embeddings = embedding_service.embed(texts)
         if not embeddings:
             raise ValueError("Embedding service returned 0 vectors")
         logger.info(
@@ -84,7 +91,8 @@ async def run_ingestion_pipeline(
         )
 
         # 5. Flush chunks to the session (NOT committed yet)
-        await store_chunks(chunks, embeddings, db)
+        with measure("store", trace):
+            await store_chunks(chunks, embeddings, db)
         logger.info("[pipeline] [5/6] Chunks flushed to session (pending commit)")
 
         # 6. Update status to INDEXED and commit everything atomically:
@@ -120,6 +128,7 @@ async def run_ingestion_pipeline(
         # log an unhandled exception and the request-response cycle is unaffected.
 
     logger.info(
-        "[pipeline] ===== END ingestion document_id=%s =====",
-        document_id,
+        "[pipeline] ===== END ingestion document_id=%s rss=%s MB "
+        "sampled_peak=%s MB high_water=%s MB =====",
+        document_id, rss_mb(), trace.peak_mb, trace.high_water_mb,
     )
