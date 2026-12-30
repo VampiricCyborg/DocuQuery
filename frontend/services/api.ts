@@ -44,6 +44,13 @@ export interface StreamResult {
   citations: CitationOut[]
 }
 
+/** A /chat request refused before streaming. `detail` is the server's explanation, if it gave one. */
+export class ChatRequestError extends Error {
+  constructor(readonly status: number, readonly detail?: string) {
+    super(`Chat request failed: ${status}`)
+  }
+}
+
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -134,7 +141,8 @@ export const chatApi = {
     })
 
     if (!res.ok || !res.body) {
-      throw new Error(`Chat request failed: ${res.status}`)
+      const body = await res.json().catch(() => null) as { detail?: unknown } | null
+      throw new ChatRequestError(res.status, typeof body?.detail === "string" ? body.detail : undefined)
     }
 
     const reader = res.body.getReader()

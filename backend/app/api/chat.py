@@ -10,6 +10,7 @@ No prompt logic here — all business logic lives in app/llm/.
 """
 
 import logging
+import math
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
@@ -30,12 +31,23 @@ from app.llm.exceptions import (
     GenerationTimeoutError,
     MalformedResponseError,
 )
+from app.llm.stream import error_event
 from app.core.config import get_settings
 from app.core.middleware import limiter
 from app.web_search import build_web_context, search_web
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+def _rate_limit_message(exc: RateLimitError) -> str:
+    """Tell the user when a retry is worth it, without the provider's own wording."""
+    if exc.retry_after is None:
+        return "The AI service is busy. Please try again in a few seconds."
+    if exc.retry_after <= 120:
+        seconds = max(1, math.ceil(exc.retry_after))
+        return f"The AI service is busy. Please try again in {seconds} second{'' if seconds == 1 else 's'}."
+    return "The AI service has reached its usage limit for now. Please try again later."
 
 
 @router.post("/chat")
@@ -108,11 +120,14 @@ async def chat(
             try:
                 async for event in generator.stream(chat_request.message, retrieval_result, chat_request.mode):
                     yield event
-            except RateLimitError:
-                yield "event: error\ndata: Rate limit reached. Please try again shortly.\n\n"
-            except GenerationTimeoutError:
+            except RateLimitError as exc:
+                logger.warning("[chat] Rate limited by provider: %s", exc)
+                yield error_event(_rate_limit_message(exc))
+            except GenerationTimeoutError as exc:
+                logger.warning("[chat] Generation timed out: %s", exc)
                 yield "event: error\ndata: The request timed out. Please try again.\n\n"
-            except ProviderUnavailableError:
+            except ProviderUnavailableError as exc:
+                logger.error("[chat] Provider unavailable: %s", exc)
                 yield "event: error\ndata: AI service is temporarily unavailable.\n\n"
             except (NoContextError, MalformedResponseError) as exc:
                 logger.error("[chat] Generation error: %s", exc)
@@ -123,8 +138,9 @@ async def chat(
     # --- Non-streaming path ---
     try:
         llm_response = await generator.generate(chat_request.message, retrieval_result, chat_request.mode)
-    except RateLimitError:
-        raise HTTPException(status_code=429, detail="Rate limit reached. Please try again shortly.")
+    except RateLimitError as exc:
+        logger.warning("[chat] Rate limited by provider: %s", exc)
+        raise HTTPException(status_code=429, detail=_rate_limit_message(exc))
     except GenerationTimeoutError:
         raise HTTPException(status_code=504, detail="The request timed out.")
     except ProviderUnavailableError as exc:

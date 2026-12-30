@@ -9,7 +9,7 @@ from typing import AsyncGenerator
 import anthropic
 from anthropic import AsyncAnthropic, APIConnectionError, APIStatusError, RateLimitError as AnthropicRateLimitError
 
-from app.llm.providers.base import BaseLLMProvider
+from app.llm.providers.base import BaseLLMProvider, retry_after_seconds
 from app.llm.models import LLMRequest, LLMResponse
 from app.llm.exceptions import (
     ProviderUnavailableError,
@@ -37,7 +37,7 @@ class AnthropicProvider(BaseLLMProvider):
                 max_tokens=request.max_tokens,
             )
         except AnthropicRateLimitError as exc:
-            raise RateLimitError(str(exc)) from exc
+            raise RateLimitError(str(exc), retry_after_seconds(exc)) from exc
         except APIConnectionError as exc:
             raise ProviderUnavailableError(str(exc)) from exc
         except APIStatusError as exc:
@@ -76,7 +76,7 @@ class AnthropicProvider(BaseLLMProvider):
                 async for text in stream.text_stream:
                     yield text
         except AnthropicRateLimitError as exc:
-            raise RateLimitError(str(exc)) from exc
+            raise RateLimitError(str(exc), retry_after_seconds(exc)) from exc
         except APIConnectionError as exc:
             raise ProviderUnavailableError(str(exc)) from exc
         except GeneratorExit:

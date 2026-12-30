@@ -96,7 +96,7 @@ export function MessageBubble({ message, isLast }: { message: Message; isLast: b
         {message.status === "error" && (
           <p role="alert" className="flex items-center gap-1.5 text-danger">
             <AlertCircle className="size-4" aria-hidden="true" />
-            Failed to generate a response
+            {message.error || "Failed to generate a response"}
           </p>
         )}
 

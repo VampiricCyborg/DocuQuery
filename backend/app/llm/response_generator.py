@@ -7,6 +7,7 @@ No FastAPI code here.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import AsyncGenerator
@@ -16,7 +17,7 @@ from app.llm.models import LLMRequest, LLMResponse, CitationRecord
 from app.llm.prompts import get_system_prompt
 from app.llm.providers.base import BaseLLMProvider
 from app.llm.stream import stream_with_citations
-from app.llm.exceptions import NoContextError
+from app.llm.exceptions import NoContextError, RateLimitError
 from app.retrieval.retrieval_pipeline import RetrievalResult
 
 logger = logging.getLogger(__name__)
@@ -24,6 +25,9 @@ logger = logging.getLogger(__name__)
 # Rough chars-per-token estimate used for context truncation.
 # Accurate enough for English prose; avoids a full tokeniser dependency.
 _CHARS_PER_TOKEN = 4
+
+# Wait used when a provider rate limits a request without saying for how long.
+_DEFAULT_RATE_LIMIT_WAIT = 3.0
 
 
 def _truncate_context(context: str, max_tokens: int) -> str:
@@ -84,6 +88,20 @@ def _build_request(
     )
 
 
+async def _wait_out_rate_limit(exc: RateLimitError) -> bool:
+    """Log a provider 429 and sleep if the wait is short. False means do not retry."""
+    max_wait = get_settings().llm_rate_limit_max_wait
+    wait = _DEFAULT_RATE_LIMIT_WAIT if exc.retry_after is None else exc.retry_after
+    retrying = wait <= max_wait
+    logger.warning(
+        "[generator] provider rate limit  retry_after=%s  retrying=%s  reason=%s",
+        exc.retry_after, retrying, exc,
+    )
+    if retrying:
+        await asyncio.sleep(wait)
+    return retrying
+
+
 class ResponseGenerator:
     """
     Stateless orchestrator: retrieval result → LLM response.
@@ -110,7 +128,12 @@ class ResponseGenerator:
         )
 
         t0 = time.monotonic()
-        response = await self._provider.generate(request)
+        try:
+            response = await self._provider.generate(request)
+        except RateLimitError as exc:
+            if not await _wait_out_rate_limit(exc):
+                raise
+            response = await self._provider.generate(request)
         logger.info(
             "[generator] generate latency=%.2fs provider=%s chunks=%d",
             time.monotonic() - t0, settings.llm_provider, len(retrieval_result.chunks),
@@ -141,11 +164,26 @@ class ResponseGenerator:
             settings.llm_provider, len(retrieval_result.chunks),
         )
 
-        token_gen = self._provider.stream(request)
+        token_gen = self._stream_with_retry(request)
         async for event in stream_with_citations(token_gen, citations):
             yield event
 
         logger.info("[generator] stream end latency=%.2fs", time.monotonic() - t0)
+
+    async def _stream_with_retry(self, request: LLMRequest) -> AsyncGenerator[str, None]:
+        """Stream tokens, retrying one rate limit that arrives before the first token."""
+        started = False
+        try:
+            async for token in self._provider.stream(request):
+                started = True
+                yield token
+            return
+        except RateLimitError as exc:
+            # Once text has been sent, starting over would repeat it.
+            if started or not await _wait_out_rate_limit(exc):
+                raise
+        async for token in self._provider.stream(request):
+            yield token
 
     @staticmethod
     def _prepare(

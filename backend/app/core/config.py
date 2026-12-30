@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     llm_max_context_tokens: int = 3000
     llm_streaming_enabled: bool = True
     llm_timeout: float = 30.0
+    # On a provider 429, wait and retry once if it asks for no more than this many
+    # seconds. Longer waits (a spent daily quota, say) are reported to the user instead.
+    llm_rate_limit_max_wait: float = 15.0
     llm_api_key: str = ""
     ollama_base_url: str = "http://localhost:11434"
 
